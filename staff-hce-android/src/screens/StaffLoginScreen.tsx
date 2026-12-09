@@ -70,7 +70,7 @@ export function StaffLoginScreen({
   return (
     <View style={styles.container}>
       <View style={styles.card}>
-        <Text style={styles.title}>RFTI Staff Badge</Text>
+        <Text style={styles.title}>RFID Staff Badge</Text>
         <Text style={styles.subtitle}>
           Sign in once to provision your contactless NFC badge.
         </Text>

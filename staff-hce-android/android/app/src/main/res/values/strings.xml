@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">RFTI Staff Badge</string>
-    <string name="hce_service_description">RFTI Staff Contactless NFC Badge</string>
-    <string name="hce_aid_group_description">RFTI Workplace Access</string>
+    <string name="app_name">RFID Staff Badge</string>
+    <string name="hce_service_description">RFID Staff Contactless NFC Badge</string>
+    <string name="hce_aid_group_description">RFID Workplace Access</string>
 </resources>

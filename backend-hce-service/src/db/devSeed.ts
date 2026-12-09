@@ -20,7 +20,7 @@ export async function seedInMemoryDemoStaff(): Promise<void> {
   const demoUsers = [
     {
       id: randomUUID(),
-      employeeId: 'RFTI-2001',
+      employeeId: 'RFID-2001',
       fullName: 'Maya Patel',
       email: 'staff.demo@rfti.local',
       passwordHash: await bcrypt.hash('DemoUser!2026', 10),
@@ -29,7 +29,7 @@ export async function seedInMemoryDemoStaff(): Promise<void> {
     },
     {
       id: randomUUID(),
-      employeeId: 'RFTI-2002',
+      employeeId: 'RFID-2002',
       fullName: 'Liam Carter',
       email: 'new.staff@rfti.local',
       passwordHash: null,
