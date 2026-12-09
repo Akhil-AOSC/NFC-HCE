@@ -13,6 +13,24 @@ export function createApp() {
   app.use(cors({ origin: env.CORS_ORIGIN }));
   app.use(express.json({ limit: '64kb' }));
 
+  app.get('/', (_req, res) => {
+    res.json({
+      success: true,
+      data: {
+        service: 'rfti-backend-hce-service',
+        status: 'ok',
+        endpoints: [
+          'GET /health',
+          'POST /api/auth/login',
+          'POST /api/auth/staff-activate',
+          'GET /api/auth/my-badge',
+          'POST /api/kiosk/scan'
+        ]
+      },
+      error: null
+    });
+  });
+
   app.get('/health', (_req, res) => {
     res.json({ success: true, data: { status: 'ok' }, error: null });
   });

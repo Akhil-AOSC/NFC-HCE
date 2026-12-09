@@ -11,7 +11,7 @@ import {
 } from './services/hceBridge';
 import { colors } from './theme/tokens';
 
-const DEFAULT_API_URL = 'https://w4m4p572-4001.inc1.devtunnels.ms';
+const DEFAULT_API_URL = 'http://10.0.2.2:4100';
 
 export function App() {
   const [booting, setBooting] = useState(true);
