@@ -4,6 +4,7 @@ apply plugin: "com.facebook.react"
 
 react {
     autolinkLibrariesWithApp()
+    debuggableVariants = []
 }
 
 def enableProguardInReleaseBuilds = false
