@@ -1,0 +1,9 @@
+.agents/
+node_modules/
+.env
+dist/
+coverage/
+*.log
+android/.gradle/
+android/app/build/
+android/build/
