@@ -1,3 +1,5 @@
+> **Superseded (2026-12-09):** `backend-hce-service` was removed. The phone badge now uses the Staff-Management-System backend (`/api/auth/staff-activate`, `/api/auth/my-badge`, `/api/kiosk/scan` with `input_type: 'HCE'`) and a challenge-response protocol. See the root README and `docs/kiosk-integration-guide.md`. This plan is kept for history only.
+
 # Implementation Plan: Standalone Staff NFC HCE System (`NFC HCE/`)
 
 - **Date**: 2026-12-09

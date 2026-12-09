@@ -11,6 +11,7 @@
     "react-native-nfc-manager": "^3.16.1"
   },
   "devDependencies": {
+    "@types/node": "^22.20.7",
     "typescript": "^5.7.3",
     "vitest": "^3.0.4"
   }

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -32,18 +33,21 @@ jobs:
 
       - name: Install dependencies
         run: |
-          npm ci --prefix backend-hce-service
           npm ci --prefix kiosk-hce-reader
           npm ci --prefix staff-hce-android
 
       - name: Run typechecks and tests
         run: |
-          npm run typecheck --prefix backend-hce-service
-          npm test --prefix backend-hce-service
           npm run typecheck --prefix kiosk-hce-reader
           npm test --prefix kiosk-hce-reader
           npm run typecheck --prefix staff-hce-android
           npm test --prefix staff-hce-android
+
+      - name: Check shared protocol files are in sync
+        run: |
+          diff <(tail -n +2 kiosk-hce-reader/src/apduProtocol.ts) staff-hce-android/src/services/apduProtocol.ts
+          diff staff-hce-android/src/services/hceCrypto.ts staff-hce-expo/src/services/hceCrypto.ts
+          diff staff-hce-android/src/services/apiClient.ts staff-hce-expo/src/services/apiClient.ts
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4

@@ -1,3 +1,5 @@
+> **Superseded (2026-12-09):** `backend-hce-service` was removed; the apps now use the Staff-Management-System backend on port 4000 (default emulator URL `http://10.0.2.2:4000`, editable in the app). See the root README. Kept for history only.
+
 # Implementation Plan: GitHub Actions Android APK Build & Local Port Forwarding
 
 **Date**: 2026-12-09  
