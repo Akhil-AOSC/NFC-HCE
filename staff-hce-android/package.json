@@ -2,7 +2,6 @@
   "name": "staff-hce-android",
   "version": "1.0.0",
   "private": true,
-  "type": "module",
   "scripts": {
     "android": "react-native run-android",
     "start": "react-native start",
