@@ -69,11 +69,16 @@ async function request<T>(baseUrl: string, path: string, init: RequestInit, time
   } catch {
     json = null;
   }
-  const body = (json ?? {}) as { error?: { code?: string; message?: string } };
+  const body = (json ?? {}) as {
+    error?: { code?: string; message?: string; details?: { fieldErrors?: Record<string, string[] | undefined> } };
+  };
   if (!res.ok || body.error) {
+    // Validation errors carry the real reason per field (e.g. password rules): show that instead of the generic text.
+    const fieldErrors = body.error?.details?.fieldErrors ?? {};
+    const firstFieldError = Object.values(fieldErrors).find((list) => list && list.length > 0)?.[0];
     throw new ApiClientError(
       body.error?.code ?? `HTTP_${res.status}`,
-      body.error?.message ?? `Request failed (${res.status})`,
+      firstFieldError ?? body.error?.message ?? `Request failed (${res.status})`,
       res.status
     );
   }

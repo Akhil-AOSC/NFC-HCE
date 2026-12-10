@@ -35,6 +35,20 @@ describe('staff app API client (Staff-Management-System backend)', () => {
     expect(fn.mock.calls[0][0]).toBe('http://h/api/auth/staff-activate');
   });
 
+  it('shows the server\'s field-level reason instead of the generic validation message', async () => {
+    mockFetch(400, {
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Request validation failed',
+        details: { formErrors: [], fieldErrors: { newPassword: ['Password must be at least 10 characters'] } }
+      }
+    });
+    await expect(activateStaff('http://h', 'a@x', 'ABCD-EFGH-JKMN', 'short1')).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Password must be at least 10 characters'
+    });
+  });
+
   it('parses the my-badge HCE payload', async () => {
     mockFetch(200, {
       staffId: 'u1',

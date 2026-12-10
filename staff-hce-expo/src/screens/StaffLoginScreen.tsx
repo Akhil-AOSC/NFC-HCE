@@ -45,6 +45,10 @@ export function StaffLoginScreen({
       setError('Enter the activation code issued by your administrator.');
       return;
     }
+    if (mode === 'ACTIVATE' && (password.length < 10 || !/[A-Za-z]/.test(password) || !/\d/.test(password))) {
+      setError('Your new password must be at least 10 characters and include a letter and a number.');
+      return;
+    }
 
     setLoading(true);
     try {
@@ -148,6 +152,9 @@ export function StaffLoginScreen({
           value={password}
           onChangeText={setPassword}
         />
+        {mode === 'ACTIVATE' && (
+          <Text style={styles.hint}>At least 10 characters, with at least one letter and one number.</Text>
+        )}
 
         {mode === 'LOGIN' && (
           <>
@@ -237,6 +244,11 @@ const styles = StyleSheet.create({
   },
   tabTextActive: {
     color: colors.inkPrimary
+  },
+  hint: {
+    color: colors.inkSecondary,
+    fontSize: 13,
+    marginTop: 6
   },
   label: {
     fontSize: 13,
