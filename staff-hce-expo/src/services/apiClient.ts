@@ -3,7 +3,8 @@
  * Endpoints: POST /api/auth/login, POST /api/auth/staff-activate, GET /api/auth/my-badge.
  */
 
-export const DEFAULT_API_URL = 'http://10.0.2.2:4000';
+/** Production backend (AWS API Gateway, HTTPS). Override at build time with EXPO_PUBLIC_API_URL; staff can still change it on the sign-in screen. */
+export const DEFAULT_API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://zebms891t6.execute-api.ap-southeast-2.amazonaws.com';
 
 export interface AuthUser {
   id: string;

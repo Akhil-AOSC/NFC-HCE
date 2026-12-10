@@ -102,7 +102,7 @@ export function StaffLoginScreen({
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
-          placeholder="http://10.0.2.2:4000"
+          placeholder="https://your-backend-address"
           placeholderTextColor={colors.inkSecondary}
           style={styles.input}
           value={apiBaseUrl}
