@@ -3,9 +3,19 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 import { StaffLoginScreen } from './screens/StaffLoginScreen';
 import { VirtualBadgeScreen } from './screens/VirtualBadgeScreen';
-import { DEFAULT_API_URL, fetchMyBadge, isAuthRevoked, normalizeBaseUrl, type BadgeInfo } from './services/apiClient';
+import {
+  BLOCKING_ERROR_MESSAGES,
+  blockingErrorCode,
+  configureClientIdentity,
+  DEFAULT_API_URL,
+  fetchMyBadge,
+  isAuthRevoked,
+  normalizeBaseUrl,
+  type BadgeInfo
+} from './services/apiClient';
 import {
   clearProvisionedBadge,
+  getClientIdentity,
   getDeviceNfcStatus,
   getRotatingQr,
   loadApiUrl,
@@ -15,6 +25,9 @@ import {
   type NfcStatus
 } from './services/hceBridge';
 import { colors } from './theme/tokens';
+
+// Every request carries X-Client / X-Install-Id / X-Device-Name (one phone per person).
+configureClientIdentity(getClientIdentity);
 
 export function App() {
   const [booting, setBooting] = useState(true);
@@ -47,6 +60,11 @@ export function App() {
         setBadge(latest);
         setOffline(false);
       } catch (err) {
+        const blocked = blockingErrorCode(err);
+        if (blocked) {
+          await signOut(BLOCKING_ERROR_MESSAGES[blocked]);
+          return;
+        }
         if (isAuthRevoked(err)) {
           await signOut('Your badge was revoked or your session ended. Sign in again.');
           return;

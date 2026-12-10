@@ -1,6 +1,11 @@
 /**
  * Client for the Staff-Management-System backend (shared verbatim by staff-hce-android and staff-hce-expo).
- * Endpoints: POST /api/auth/login, POST /api/auth/staff-activate, GET /api/auth/my-badge.
+ * Endpoints: POST /api/auth/login, POST /api/auth/staff-activate, GET /api/auth/my-badge,
+ * GET /api/me/attendance, POST /api/me/door-scan.
+ *
+ * Every request carries `X-Client: staff-app`, `X-Install-Id` and `X-Device-Name` (one phone per person).
+ * Each app supplies its own install id / device name through `configureClientIdentity`, so this file
+ * stays identical in both apps.
  */
 
 /** Production backend (AWS API Gateway, HTTPS). Staff can still change it on the sign-in screen. */
@@ -31,6 +36,51 @@ export interface BadgeInfo {
   serverTime: string;
 }
 
+/** This phone's identity, sent with every request so the server can bind the account to one phone. */
+export interface ClientIdentity {
+  installId: string;
+  deviceName: string;
+}
+
+export type ClientIdentityProvider = () => ClientIdentity | null | Promise<ClientIdentity | null>;
+
+let identityProvider: ClientIdentityProvider | null = null;
+
+/** Called once at app start-up by each app with its own install id / device name source. */
+export function configureClientIdentity(provider: ClientIdentityProvider | null): void {
+  identityProvider = provider;
+}
+
+/** Header values must be printable ASCII; device names can contain anything, so clean them up. */
+function headerSafe(value: string, maxLength: number): string {
+  return value
+    .replace(/[^\x20-\x7E]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength);
+}
+
+export function buildClientHeaders(identity: ClientIdentity | null): Record<string, string> {
+  const headers: Record<string, string> = { 'X-Client': 'staff-app' };
+  const installId = identity ? headerSafe(identity.installId, 64) : '';
+  const deviceName = identity ? headerSafe(identity.deviceName, 100) : '';
+  if (installId) headers['X-Install-Id'] = installId;
+  if (deviceName) headers['X-Device-Name'] = deviceName;
+  return headers;
+}
+
+async function currentClientHeaders(): Promise<Record<string, string>> {
+  let identity: ClientIdentity | null = null;
+  if (identityProvider) {
+    try {
+      identity = await identityProvider();
+    } catch {
+      identity = null;
+    }
+  }
+  return buildClientHeaders(identity);
+}
+
 export class ApiClientError extends Error {
   constructor(
     public readonly code: string,
@@ -40,6 +90,19 @@ export class ApiClientError extends Error {
     super(message);
     this.name = 'ApiClientError';
   }
+}
+
+/** Server refusals that need their own full screen in the app (not just "sign in again"). */
+export type BlockingErrorCode = 'PHONE_NOT_AUTHORISED' | 'STAFF_APP_STAFF_ONLY';
+
+export const BLOCKING_ERROR_MESSAGES: Record<BlockingErrorCode, string> = {
+  PHONE_NOT_AUTHORISED: 'This account is linked to another phone. Ask your admin to reset it.',
+  STAFF_APP_STAFF_ONLY: 'The Tapstead Badge app is for staff accounts only. Admins and reception use the web portal.'
+};
+
+export function blockingErrorCode(err: unknown): BlockingErrorCode | null {
+  if (!(err instanceof ApiClientError)) return null;
+  return err.code === 'PHONE_NOT_AUTHORISED' || err.code === 'STAFF_APP_STAFF_ONLY' ? err.code : null;
 }
 
 /** True when the server says this session or badge is no longer valid (sign the user out). */
@@ -56,7 +119,8 @@ async function request<T>(baseUrl: string, path: string, init: RequestInit, time
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
   try {
-    res = await fetch(`${normalizeBaseUrl(baseUrl)}${path}`, { ...init, signal: controller.signal });
+    const headers = { ...(await currentClientHeaders()), ...((init.headers as Record<string, string> | undefined) ?? {}) };
+    res = await fetch(`${normalizeBaseUrl(baseUrl)}${path}`, { ...init, headers, signal: controller.signal });
   } catch {
     throw new ApiClientError('NETWORK_ERROR', 'Unable to reach the badge server. Check the URL and your connection.', 0);
   } finally {
@@ -146,4 +210,90 @@ export async function fetchMyBadge(baseUrl: string, jwtToken: string): Promise<B
     throw new ApiClientError('BAD_RESPONSE', 'Server did not return a phone badge', 200);
   }
   return badge;
+}
+
+// ---- Staff self-service (spec 2.4 / 2.6) ----
+
+export type ScanResultKind = 'CHECK_IN' | 'CHECK_OUT' | 'DUPLICATE_IGNORED' | 'TOO_SOON' | 'REJECTED';
+
+export interface StaffScanResult {
+  result: ScanResultKind;
+  person: { id: string; name: string; employeeId: string } | null;
+  locationName: string;
+  /** ISO timestamp */
+  at: string;
+  lateMinutes: number | null;
+  workedMinutes: number | null;
+  earlyLeaveMinutes: number | null;
+  /** Human sentence, e.g. "Checked in at 9:02 am · Sydney Office" */
+  message: string;
+  /** Machine code when REJECTED */
+  reason?: string;
+}
+
+export type TodayStatus = 'IN' | 'OUT' | 'NOT_STARTED';
+
+export interface AttendanceToday {
+  status: TodayStatus;
+  since: string | null;
+  locationName: string | null;
+}
+
+export interface AttendanceSession {
+  id: string;
+  locationName: string;
+  checkInAt: string;
+  checkOutAt: string | null;
+  checkInMethod: string | null;
+  checkOutMethod: string | null;
+  status: string;
+  workedMinutes: number | null;
+  lateMinutes: number | null;
+  earlyLeaveMinutes: number | null;
+  needsReview: boolean;
+}
+
+export interface MyAttendance {
+  today: AttendanceToday;
+  sessions: AttendanceSession[];
+  totals: { workedMinutes: number; days: number };
+}
+
+export async function fetchMyAttendance(
+  baseUrl: string,
+  jwtToken: string,
+  range?: { from: string; to: string }
+): Promise<MyAttendance> {
+  const query = range ? `?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}` : '';
+  const res = await request<Partial<MyAttendance>>(baseUrl, `/api/me/attendance${query}`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${jwtToken}` }
+  });
+  if (!res?.today?.status) {
+    throw new ApiClientError('BAD_RESPONSE', 'Unexpected server response', 200);
+  }
+  return {
+    today: res.today,
+    sessions: Array.isArray(res.sessions) ? res.sessions : [],
+    totals: res.totals ?? { workedMinutes: 0, days: 0 }
+  };
+}
+
+export interface DoorScanRequest {
+  doorCode: string;
+  latitude?: number;
+  longitude?: number;
+  accuracyM?: number;
+}
+
+export async function submitDoorScan(baseUrl: string, jwtToken: string, body: DoorScanRequest): Promise<StaffScanResult> {
+  const res = await request<StaffScanResult>(baseUrl, '/api/me/door-scan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwtToken}` },
+    body: JSON.stringify(body)
+  });
+  if (!res?.result) {
+    throw new ApiClientError('BAD_RESPONSE', 'Unexpected server response', 200);
+  }
+  return res;
 }

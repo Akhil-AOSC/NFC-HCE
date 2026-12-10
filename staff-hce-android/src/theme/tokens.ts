@@ -30,3 +30,11 @@ export const radii = {
   card: 20,
   pill: 999
 } as const;
+
+/** Foreground/background pairs for status pills, chips and result screens. */
+export const toneColors = {
+  ok: { fg: colors.statusOk, bg: colors.statusOkBg },
+  warn: { fg: colors.statusWarn, bg: colors.statusWarnBg },
+  err: { fg: colors.statusErr, bg: colors.statusErrBg },
+  neutral: { fg: colors.inkSecondary, bg: 'rgba(87, 83, 78, 0.12)' }
+} as const;

@@ -7,7 +7,7 @@ import com.facebook.react.uimanager.ViewManager
 
 class HceBridgePackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
-        return listOf(HceBridgeModule(reactContext))
+        return listOf(HceBridgeModule(reactContext), StaffLocationModule(reactContext))
     }
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {

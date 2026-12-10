@@ -1,6 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
-import { NativeModules } from 'react-native';
-import { DEFAULT_API_URL, type BadgeInfo } from './apiClient';
+import { NativeModules, Platform } from 'react-native';
+import { DEFAULT_API_URL, type BadgeInfo, type ClientIdentity } from './apiClient';
+import { buildDeviceName, createInstallId, isInstallId } from './clientIdentity';
 import { base64ToBytes, currentRotatingQr } from './hceCrypto';
 
 /**
@@ -107,4 +108,32 @@ export async function loadApiUrl(): Promise<string> {
 
 export async function saveApiUrl(url: string): Promise<void> {
   await SecureStore.setItemAsync(API_URL_KEY, url);
+}
+
+/** Kept across sign-outs: the server binds the staff account to this install (one phone per person). */
+const INSTALL_ID_KEY = 'rfti_install_id';
+let identityPromise: Promise<ClientIdentity> | null = null;
+
+async function readOrCreateInstallId(): Promise<string> {
+  const existing = await SecureStore.getItemAsync(INSTALL_ID_KEY);
+  if (isInstallId(existing)) return existing;
+  const created = createInstallId();
+  await SecureStore.setItemAsync(INSTALL_ID_KEY, created);
+  return created;
+}
+
+/** Install id + "Brand Model" for the X-Install-Id / X-Device-Name headers. */
+export function getClientIdentity(): Promise<ClientIdentity> {
+  if (!identityPromise) {
+    identityPromise = readOrCreateInstallId()
+      .then((installId) => ({
+        installId,
+        deviceName: buildDeviceName(Platform.constants as { Brand?: unknown; Manufacturer?: unknown; Model?: unknown })
+      }))
+      .catch((err: unknown) => {
+        identityPromise = null;
+        throw err;
+      });
+  }
+  return identityPromise;
 }

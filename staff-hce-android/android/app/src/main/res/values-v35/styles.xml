@@ -1,0 +1,10 @@
+<resources>
+    <!--
+      targetSdk 35 forces edge-to-edge on Android 15. React Native's SafeAreaView does nothing on Android,
+      so keep the classic layout (content between the status bar and the navigation bar).
+    -->
+    <style name="AppTheme" parent="BaseAppTheme">
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

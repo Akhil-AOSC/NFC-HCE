@@ -1,9 +1,12 @@
-import { NativeModules } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import * as Keychain from 'react-native-keychain';
-import { DEFAULT_API_URL, type BadgeInfo } from './apiClient';
+import { DEFAULT_API_URL, type BadgeInfo, type ClientIdentity } from './apiClient';
+import { buildDeviceName, createInstallId, isInstallId } from './clientIdentity';
 
 const SESSION_SERVICE = 'com.rftihce.session';
 const SETTINGS_SERVICE = 'com.rftihce.settings';
+/** Kept across sign-outs: the server binds the staff account to this install (one phone per person). */
+const INSTALL_SERVICE = 'com.rftihce.install';
 
 export interface NfcStatus {
   supported: boolean;
@@ -80,4 +83,30 @@ export async function loadApiUrl(): Promise<string> {
 
 export async function saveApiUrl(url: string): Promise<void> {
   await Keychain.setGenericPassword('apiUrl', url, { service: SETTINGS_SERVICE });
+}
+
+let identityPromise: Promise<ClientIdentity> | null = null;
+
+async function readOrCreateInstallId(): Promise<string> {
+  const creds = await Keychain.getGenericPassword({ service: INSTALL_SERVICE });
+  if (creds && isInstallId(creds.password)) return creds.password;
+  const created = createInstallId();
+  await Keychain.setGenericPassword('installId', created, { service: INSTALL_SERVICE });
+  return created;
+}
+
+/** Install id (generated once, stored in the keychain) + "Brand Model" for the X-Install-Id / X-Device-Name headers. */
+export function getClientIdentity(): Promise<ClientIdentity> {
+  if (!identityPromise) {
+    identityPromise = readOrCreateInstallId()
+      .then((installId) => ({
+        installId,
+        deviceName: buildDeviceName(Platform.constants as { Brand?: unknown; Manufacturer?: unknown; Model?: unknown })
+      }))
+      .catch((err: unknown) => {
+        identityPromise = null; // retry on the next request
+        throw err;
+      });
+  }
+  return identityPromise;
 }
