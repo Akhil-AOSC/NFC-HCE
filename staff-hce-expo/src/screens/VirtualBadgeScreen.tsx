@@ -1,56 +1,64 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
-import type { BadgeInfo } from '../services/apiClient';
 import { colors, radii, spacing } from '../theme/tokens';
 
 interface VirtualBadgeScreenProps {
-  badge: BadgeInfo;
+  fullName: string;
+  employeeId: string;
+  offline: boolean;
   nfcSupported: boolean;
   nfcEnabled: boolean;
+  /** Returns the current rotating QR value (changes every qrStepSeconds) or null if unavailable. */
+  loadQr: () => Promise<{ value: string; secondsLeft: number } | null>;
   onRefresh: () => void;
   onSignOut: () => void;
 }
 
 export function VirtualBadgeScreen({
-  badge,
+  fullName,
+  employeeId,
+  offline,
   nfcSupported,
   nfcEnabled,
+  loadQr,
   onRefresh,
   onSignOut
 }: VirtualBadgeScreenProps) {
-  const hceReady = badge.status === 'ACTIVE' && nfcSupported && nfcEnabled;
+  const [qr, setQr] = useState<{ value: string; secondsLeft: number } | null>(null);
 
-  const statusLabel =
-    badge.status !== 'ACTIVE'
-      ? 'Badge deactivated'
-      : !nfcSupported
-        ? 'NFC unavailable (use QR)'
-        : !nfcEnabled
-          ? 'Turn on NFC to tap'
-          : 'HCE tap ready';
+  useEffect(() => {
+    let active = true;
+    const tick = async () => {
+      const next = await loadQr();
+      if (active) setQr(next);
+    };
+    void tick();
+    const timer = setInterval(() => void tick(), 1000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [loadQr]);
 
-  const statusColor =
-    badge.status !== 'ACTIVE'
-      ? colors.statusErr
-      : hceReady
-        ? colors.statusOk
-        : colors.statusWarn;
-
-  const statusBg =
-    badge.status !== 'ACTIVE'
-      ? colors.statusErrBg
-      : hceReady
-        ? colors.statusOkBg
-        : colors.statusWarnBg;
+  const hceReady = nfcSupported && nfcEnabled;
+  const statusLabel = !nfcSupported
+    ? 'NFC unavailable (use QR)'
+    : !nfcEnabled
+      ? 'Turn on NFC to tap'
+      : offline
+        ? 'Tap ready (offline)'
+        : 'Tap ready';
+  const statusColor = hceReady ? colors.statusOk : colors.statusWarn;
+  const statusBg = hceReady ? colors.statusOkBg : colors.statusWarnBg;
 
   return (
     <View style={styles.container}>
       <View style={styles.badgeCard}>
         <View style={styles.headerRow}>
           <View>
-            <Text style={styles.name}>{badge.fullName}</Text>
-            <Text style={styles.empId}>{badge.rftiEmployeeId}</Text>
+            <Text style={styles.name}>{fullName}</Text>
+            {employeeId ? <Text style={styles.empId}>{employeeId}</Text> : null}
           </View>
           <View style={[styles.statusPill, { backgroundColor: statusBg }]}>
             <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
@@ -59,30 +67,22 @@ export function VirtualBadgeScreen({
         </View>
 
         <View style={styles.qrFrame}>
-          <QRCode
-            value={badge.cardToken}
-            size={180}
-            color={colors.inkPrimary}
-            backgroundColor={colors.surfaceClay}
-          />
-          <Text style={styles.qrHint}>
-            Unlock phone and tap kiosk reader, or scan QR fallback
-          </Text>
+          {qr ? (
+            <>
+              <QRCode value={qr.value} size={180} color={colors.inkPrimary} backgroundColor={colors.surfaceClay} />
+              <Text style={styles.qrHint}>QR changes in {qr.secondsLeft}s. Screenshots stop working.</Text>
+            </>
+          ) : (
+            <Text style={styles.qrHint}>QR unavailable on this build.</Text>
+          )}
+          <Text style={styles.qrHint}>Unlock your phone and hold it to the kiosk reader, or show this QR.</Text>
         </View>
 
         <View style={styles.actionsRow}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onRefresh}
-            style={styles.secondaryButton}
-          >
+          <Pressable accessibilityRole="button" onPress={onRefresh} style={styles.secondaryButton}>
             <Text style={styles.secondaryButtonText}>Sync status</Text>
           </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onSignOut}
-            style={styles.secondaryButton}
-          >
+          <Pressable accessibilityRole="button" onPress={onSignOut} style={styles.secondaryButton}>
             <Text style={styles.secondaryButtonText}>Sign out</Text>
           </Pressable>
         </View>

@@ -7,20 +7,13 @@ import {
   TextInput,
   View
 } from 'react-native';
-import {
-  activateStaff,
-  ApiClientError,
-  fetchMyBadge,
-  loginStaff,
-  type BadgeInfo
-} from '../services/apiClient';
-import { provisionHceBadge } from '../services/hceBridge';
+import { activateStaff, ApiClientError, fetchMyBadge, loginStaff, type BadgeInfo } from '../services/apiClient';
 import { colors, radii, spacing } from '../theme/tokens';
 
 interface StaffLoginScreenProps {
   apiBaseUrl: string;
   onApiBaseUrlChange: (url: string) => void;
-  onAuthenticated: (badge: BadgeInfo, jwtToken: string, email: string) => void;
+  onAuthenticated: (badge: BadgeInfo, jwtToken: string, email: string) => Promise<void>;
 }
 
 export function StaffLoginScreen({
@@ -32,6 +25,7 @@ export function StaffLoginScreen({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [activationCode, setActivationCode] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,22 +45,26 @@ export function StaffLoginScreen({
       setError('Enter the activation code issued by your administrator.');
       return;
     }
+    if (mode === 'ACTIVATE' && (password.length < 10 || !/[A-Za-z]/.test(password) || !/\d/.test(password))) {
+      setError('Your new password must be at least 10 characters and include a letter and a number.');
+      return;
+    }
 
     setLoading(true);
     try {
       const auth =
         mode === 'ACTIVATE'
-          ? await activateStaff(trimmedApiUrl, trimmedEmail, activationCode.trim(), password)
-          : await loginStaff(trimmedApiUrl, trimmedEmail, password);
+          ? await activateStaff(trimmedApiUrl, trimmedEmail, activationCode.trim().toUpperCase(), password)
+          : await loginStaff(trimmedApiUrl, trimmedEmail, password, mfaCode.trim() || undefined);
 
       const badge = await fetchMyBadge(trimmedApiUrl, auth.token);
-      await provisionHceBadge(trimmedEmail, badge.cardToken, auth.token);
-      onAuthenticated(badge, auth.token, trimmedEmail);
+      await onAuthenticated(badge, auth.token, trimmedEmail);
     } catch (err) {
       if (err instanceof ApiClientError) {
+        if (err.code === 'LOGIN_REQUIRED') setMode('LOGIN');
         setError(err.message);
       } else {
-        setError('Unable to reach badge server. Check your connection.');
+        setError(err instanceof Error ? err.message : 'Could not set up the badge on this phone.');
       }
     } finally {
       setLoading(false);
@@ -76,9 +74,9 @@ export function StaffLoginScreen({
   return (
     <View style={styles.container}>
       <View style={styles.card}>
-        <Text style={styles.title}>RFID Staff Badge</Text>
+        <Text style={styles.title}>Tapstead Badge</Text>
         <Text style={styles.subtitle}>
-          Sign in once to provision your contactless NFC badge.
+          Sign in once to put your badge on this phone. New staff: use the activation code from your administrator.
         </Text>
 
         <View style={styles.tabRow}>
@@ -97,7 +95,7 @@ export function StaffLoginScreen({
             style={[styles.tab, mode === 'ACTIVATE' && styles.tabActive]}
           >
             <Text style={[styles.tabText, mode === 'ACTIVATE' && styles.tabTextActive]}>
-              Activate badge
+              First-time activation
             </Text>
           </Pressable>
         </View>
@@ -108,7 +106,7 @@ export function StaffLoginScreen({
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
-          placeholder="https://your-forwarded-port-url"
+          placeholder="https://your-backend-address"
           placeholderTextColor={colors.inkSecondary}
           style={styles.input}
           value={apiBaseUrl}
@@ -134,7 +132,7 @@ export function StaffLoginScreen({
             <TextInput
               accessibilityLabel="Activation code"
               autoCapitalize="characters"
-              placeholder="ACT-0000"
+              placeholder="XXXX-XXXX-XXXX"
               placeholderTextColor={colors.inkSecondary}
               style={styles.input}
               value={activationCode}
@@ -148,12 +146,30 @@ export function StaffLoginScreen({
           accessibilityLabel="Password"
           autoCapitalize="none"
           secureTextEntry
-          placeholder="Minimum 8 characters"
+          placeholder={mode === 'ACTIVATE' ? 'At least 10 characters, a letter and a number' : ''}
           placeholderTextColor={colors.inkSecondary}
           style={styles.input}
           value={password}
           onChangeText={setPassword}
         />
+        {mode === 'ACTIVATE' && (
+          <Text style={styles.hint}>At least 10 characters, with at least one letter and one number.</Text>
+        )}
+
+        {mode === 'LOGIN' && (
+          <>
+            <Text style={styles.label}>Authenticator code (admins only)</Text>
+            <TextInput
+              accessibilityLabel="Authenticator code"
+              keyboardType="number-pad"
+              maxLength={6}
+              placeholderTextColor={colors.inkSecondary}
+              style={styles.input}
+              value={mfaCode}
+              onChangeText={(t) => setMfaCode(t.replace(/\D/g, ''))}
+            />
+          </>
+        )}
 
         {error && (
           <View style={styles.errorBox}>
@@ -228,6 +244,11 @@ const styles = StyleSheet.create({
   },
   tabTextActive: {
     color: colors.inkPrimary
+  },
+  hint: {
+    color: colors.inkSecondary,
+    fontSize: 13,
+    marginTop: 6
   },
   label: {
     fontSize: 13,

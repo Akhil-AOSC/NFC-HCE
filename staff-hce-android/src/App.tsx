@@ -1,110 +1,176 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, SafeAreaView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, SafeAreaView, StatusBar, StyleSheet } from 'react-native';
+import { BlockedScreen } from './screens/BlockedScreen';
+import { MainTabs } from './screens/MainTabs';
 import { StaffLoginScreen } from './screens/StaffLoginScreen';
-import { VirtualBadgeScreen } from './screens/VirtualBadgeScreen';
-import { fetchMyBadge, type BadgeInfo } from './services/apiClient';
+import {
+  blockingErrorCode,
+  configureClientIdentity,
+  DEFAULT_API_URL,
+  fetchMyBadge,
+  isAuthRevoked,
+  normalizeBaseUrl,
+  type BadgeInfo,
+  type BlockingErrorCode
+} from './services/apiClient';
 import {
   clearProvisionedBadge,
+  getClientIdentity,
   getDeviceNfcStatus,
-  loadProvisionedBadge,
-  provisionHceBadge
+  getRotatingQr,
+  loadApiUrl,
+  loadSession,
+  provisionHceBadge,
+  saveApiUrl,
+  type NfcStatus
 } from './services/hceBridge';
 import { colors } from './theme/tokens';
 
-const DEFAULT_API_URL = 'http://10.0.2.2:4100';
+// Every request carries X-Client / X-Install-Id / X-Device-Name (one phone per person).
+configureClientIdentity(getClientIdentity);
 
 export function App() {
   const [booting, setBooting] = useState(true);
   const [apiBaseUrl, setApiBaseUrl] = useState(DEFAULT_API_URL);
   const [badge, setBadge] = useState<BadgeInfo | null>(null);
-  const [jwtToken, setJwtToken] = useState<string | null>(null);
-  const [email, setEmail] = useState<string | null>(null);
-  const [nfcStatus, setNfcStatus] = useState({ supported: false, enabled: false });
+  const [session, setSession] = useState<{ email: string; jwtToken: string } | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState<BlockingErrorCode | null>(null);
+  const [nfcStatus, setNfcStatus] = useState<NfcStatus>({ supported: false, enabled: false, provisioned: false });
 
   const refreshNfc = useCallback(async () => {
     setNfcStatus(await getDeviceNfcStatus());
   }, []);
 
+  const signOut = useCallback(
+    async (message?: string) => {
+      await clearProvisionedBadge();
+      setBadge(null);
+      setSession(null);
+      setOffline(false);
+      setNotice(message ?? null);
+      await refreshNfc();
+    },
+    [refreshNfc]
+  );
+
+  /** Phone not authorised / staff-only: sign out (the phone stops answering taps) and show a full screen. */
+  const block = useCallback(
+    (code: BlockingErrorCode) => {
+      setBlocked(code);
+      void signOut();
+    },
+    [signOut]
+  );
+
+  /** Shared handler for auth failures from any screen. Returns true when the error was handled. */
+  const handleAuthError = useCallback(
+    (err: unknown): boolean => {
+      const code = blockingErrorCode(err);
+      if (code) {
+        block(code);
+        return true;
+      }
+      if (isAuthRevoked(err)) {
+        void signOut('Your badge was revoked or your session ended. Sign in again.');
+        return true;
+      }
+      return false;
+    },
+    [block, signOut]
+  );
+
+  /** Re-syncs the badge with the server; signs out if the account, session or badge was revoked. */
+  const syncBadge = useCallback(
+    async (url: string, current: { email: string; jwtToken: string }) => {
+      try {
+        const latest = await fetchMyBadge(url, current.jwtToken);
+        await provisionHceBadge(current.email, current.jwtToken, latest);
+        setBadge(latest);
+        setOffline(false);
+      } catch (err) {
+        if (handleAuthError(err)) return;
+        // Offline: the phone keeps answering taps with the stored badge; the kiosk verifies online.
+        setOffline(true);
+      }
+      await refreshNfc();
+    },
+    [handleAuthError, refreshNfc]
+  );
+
   useEffect(() => {
     void (async () => {
       try {
+        const url = await loadApiUrl();
+        setApiBaseUrl(url);
         await refreshNfc();
-        const stored = await loadProvisionedBadge();
+        const stored = await loadSession();
         if (stored) {
-          setJwtToken(stored.jwtToken);
-          setEmail(stored.email);
-          try {
-            const latest = await fetchMyBadge(apiBaseUrl, stored.jwtToken);
-            setBadge(latest);
-            await provisionHceBadge(stored.email, latest.cardToken, stored.jwtToken);
-          } catch {
-            // Offline fallback: keep local HCE cardToken active
-            setBadge({
-              staffId: 'local',
-              rftiEmployeeId: 'OFFLINE',
-              fullName: stored.email,
-              status: 'ACTIVE',
-              cardToken: stored.cardToken
-            });
-          }
+          setSession(stored);
+          await syncBadge(url, stored);
         }
       } finally {
         setBooting(false);
       }
     })();
-  }, [apiBaseUrl, refreshNfc]);
-
-  const handleRefresh = useCallback(async () => {
-    await refreshNfc();
-    if (!jwtToken || !email) return;
-    try {
-      const latest = await fetchMyBadge(apiBaseUrl, jwtToken);
-      setBadge(latest);
-      await provisionHceBadge(email, latest.cardToken, jwtToken);
-    } catch {
-      // Keep existing state if offline
-    }
-  }, [apiBaseUrl, email, jwtToken, refreshNfc]);
-
-  const handleSignOut = useCallback(async () => {
-    await clearProvisionedBadge();
-    setBadge(null);
-    setJwtToken(null);
-    setEmail(null);
+    // Boot once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  let content: React.ReactNode;
   if (booting) {
-    return (
-      <SafeAreaView style={styles.center}>
-        <ActivityIndicator size="large" color={colors.accentTerracotta} />
-      </SafeAreaView>
+    content = <ActivityIndicator style={styles.center} size="large" color={colors.accentTerracotta} />;
+  } else if (blocked) {
+    content = (
+      <BlockedScreen
+        code={blocked}
+        onSignOut={() => {
+          setBlocked(null);
+          void signOut();
+        }}
+      />
+    );
+  } else if (session && (badge || nfcStatus.provisioned)) {
+    content = (
+      <MainTabs
+        apiBaseUrl={apiBaseUrl}
+        jwtToken={session.jwtToken}
+        fullName={badge?.fullName ?? session.email}
+        employeeId={badge?.rftiEmployeeId ?? ''}
+        offline={offline}
+        nfcSupported={nfcStatus.supported}
+        nfcEnabled={nfcStatus.enabled}
+        loadQr={getRotatingQr}
+        onSyncBadge={() => void syncBadge(apiBaseUrl, session)}
+        onSignOut={() => void signOut()}
+        onAuthError={handleAuthError}
+      />
+    );
+  } else {
+    content = (
+      <StaffLoginScreen
+        apiBaseUrl={apiBaseUrl}
+        onApiBaseUrlChange={setApiBaseUrl}
+        notice={notice}
+        onBlocked={block}
+        onAuthenticated={async (nextBadge, jwtToken, email) => {
+          const url = normalizeBaseUrl(apiBaseUrl);
+          await saveApiUrl(url);
+          await provisionHceBadge(email, jwtToken, nextBadge);
+          setBadge(nextBadge);
+          setSession({ email, jwtToken });
+          setNotice(null);
+          await refreshNfc();
+        }}
+      />
     );
   }
 
   return (
     <SafeAreaView style={styles.root}>
-      {badge ? (
-        <VirtualBadgeScreen
-          badge={badge}
-          nfcSupported={nfcStatus.supported}
-          nfcEnabled={nfcStatus.enabled}
-          onRefresh={() => void handleRefresh()}
-          onSignOut={() => void handleSignOut()}
-        />
-      ) : (
-        <View style={styles.root}>
-          <StaffLoginScreen
-            apiBaseUrl={apiBaseUrl}
-            onApiBaseUrlChange={setApiBaseUrl}
-            onAuthenticated={(nextBadge, nextJwt, nextEmail) => {
-              setBadge(nextBadge);
-              setJwtToken(nextJwt);
-              setEmail(nextEmail);
-              void refreshNfc();
-            }}
-          />
-        </View>
-      )}
+      <StatusBar barStyle="dark-content" backgroundColor={colors.bgCanvas} />
+      {content}
     </SafeAreaView>
   );
 }
@@ -115,10 +181,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bgCanvas
   },
   center: {
-    flex: 1,
-    backgroundColor: colors.bgCanvas,
-    justifyContent: 'center',
-    alignItems: 'center'
+    flex: 1
   }
 });
 
